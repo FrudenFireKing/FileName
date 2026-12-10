@@ -1,0 +1,35 @@
+# Для C#
+bin/
+obj/
+*.user
+*.suo
+*.userprefs
+.vs/
+.vscode/
+.idea/
+
+# После публикации и т.п. (будет меняться, это стандарт)
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+publish/
+artifacts/
+
+# Логи и временные файлы
+*.log
+*.tmp
+*.swp
+*~
+
+# Тесты
+TestResults/
+coverage/
+
+# Данные нашего сервера
+src/Server/Data/
+!src/Server/Data/.gitkeep
+
+# Опер. система
+.DS_Store
+Thumbs.db
