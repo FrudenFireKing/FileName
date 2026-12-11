@@ -2,11 +2,12 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Server.Models;
 
+// Сервис учетных записей
 namespace Server.Services;
 
 public class UserService
 {
-    private const int Iterations = 600_000;
+    private const int DefaultIterations = 600_000;
     private const int SaltSize = 16;
     private const int HashSize = 32;
 
@@ -19,12 +20,11 @@ public class UserService
         _usersFile = Path.Combine(env.ContentRootPath, "Data", "users.json");
     }
 
-    private static (string Hash, string Salt) HashPassword(string password, byte[]? salt = null)
+    private static (string Hash, string Salt, int Iterations) HashPassword(string password, byte[]? salt = null, int iterations = DefaultIterations)
     {
-        salt ??= RandomNumberGenerator.GetBytes(SaltSize); 
-        byte[] hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, HashSize);
-
-        return (Convert.ToBase64String(hash), Convert.ToBase64String(salt));
+        salt ??= RandomNumberGenerator.GetBytes(SaltSize);
+        var derived = Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA256, HashSize);
+        return (Convert.ToBase64String(derived), Convert.ToBase64String(salt), iterations);
     }
 
     public async Task<bool> LoginExistsAsync(string login)
@@ -38,29 +38,30 @@ public class UserService
         finally { _ioLock.Release(); }
     }
 
-    public async Task<UserResponse> RegisterAsync(string login, string password)
+    public async Task<UserInfo> RegisterAsync(string login, string password)
     {
         await _ioLock.WaitAsync();
         try
-        {
+        {   
             await LoadAsync();
-            if (_users.Any(u => u.Login == login))
-                throw new InvalidOperationException("Login exists");
-            
-            var (hash, salt) = HashPassword(password);
+            if (_users.Any(u => u.Login == login)) throw new InvalidOperationException("Login exists");
+
+            var (hash, salt, iterations) = HashPassword(password);
             var user = new UserInfo
             {
                 Id = Guid.NewGuid(),
                 Login = login,
                 PasswordHash = hash,
                 Salt = salt,
+                Pbkdf2Iterations = iterations,
                 CreatedAt = DateTime.UtcNow
             };
             _users.Add(user);
             await SaveAsync();
-            return ToResponse(user);
+            return user;   
         }
         finally { _ioLock.Release(); }
+        
     }
 
     public async Task<UserInfo?> VerifyAsync(string login, string password)
@@ -72,10 +73,21 @@ public class UserService
             var user = _users.FirstOrDefault(u => u.Login == login);
             if (user is null) return null;
             var salt = Convert.FromBase64String(user.Salt);
-            var (hash, _) = HashPassword(password, salt);
-            byte[] computed = Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, HashSize);
-            byte[] stored = Convert.FromBase64String(user.PasswordHash);
-            return CryptographicOperations.FixedTimeEquals(stored, computed) ? ToResponse(user) : null;
+            var stored = Convert.FromBase64String(user.PasswordHash);
+            var iterations = user.Pbkdf2Iterations > 0 ? user.Pbkdf2Iterations : DefaultIterations;
+            var (hash, _, _) = HashPassword(password, salt, iterations);
+            return CryptographicOperations.FixedTimeEquals(stored, Convert.FromBase64String(hash)) ? user : null;
+        }
+        finally { _ioLock.Release(); }
+    }
+
+    public async Task<UserInfo?> GetByIdAsync(Guid id)
+    {
+        await _ioLock.WaitAsync();
+        try
+        {
+            await LoadAsync();
+            return _users.FirstOrDefault(u => u.Id == id);
         }
         finally { _ioLock.Release(); }
     }
@@ -88,30 +100,20 @@ public class UserService
             return;
         }
         await using var fs = File.OpenRead(_usersFile);
-        _users = await JsonSerializer.DeserializeAsync<List<UserInfo>>(fs) ?? new List<UserInfo>();
+        try
+        {
+            _users = await JsonSerializer.DeserializeAsync<List<UserInfo>>(fs) ?? new List<UserInfo>();  
+        }
+        catch (JsonException)
+        {
+            _users = new List<UserInfo>();
+        }
     }
 
     private async Task SaveAsync()
     {
-        string directory = Path.GetDirectoryName(_usersFile)!;
-        Directory.CreateDirectory(directory);
-
-        string tempFile = _usersFile + ".tmp";
-        await using (var fs = File.Create(tempFile))
-        {
-            await JsonSerializer.SerializeAsync(fs, _users);
-        }
-        
-        File.Move(tempFile, _usersFile, overwrite: true);
-    }
-
-    private static UserResponse ToResponse(UserInfo user)
-    {
-        return new UserResponse
-        {
-            Id = user.Id,
-            Login = user.Login,
-            CreatedAt = user.CreatedAt
-        };  
+        Directory.CreateDirectory(Path.GetDirectoryName(_usersFile)!);
+        await using var fs = File.Create(_usersFile);
+        await JsonSerializer.SerializeAsync(fs, _users);
     }
 }
