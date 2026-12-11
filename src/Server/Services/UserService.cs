@@ -22,8 +22,9 @@ public class UserService
     private static (string Hash, string Salt) HashPassword(string password, byte[]? salt = null)
     {
         salt ??= RandomNumberGenerator.GetBytes(SaltSize); 
-        using var pbkdf2 = new Rfc2898DeriveBytes(password, salt, Iterations, HashAlgorithmName.SHA256);
-        return (Convert.ToBase64String(pbkdf2.GetBytes(HashSize)), Convert.ToBase64String(salt));
+        byte[] hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, HashSize);
+
+        return (Convert.ToBase64String(hash), Convert.ToBase64String(salt));
     }
 
     public async Task<bool> LoginExistsAsync(string login)
@@ -37,7 +38,7 @@ public class UserService
         finally { _ioLock.Release(); }
     }
 
-    public async Task<UserInfo> RegisterAsync(string login, string password)
+    public async Task<UserResponse> RegisterAsync(string login, string password)
     {
         await _ioLock.WaitAsync();
         try
@@ -57,7 +58,7 @@ public class UserService
             };
             _users.Add(user);
             await SaveAsync();
-            return user;
+            return ToResponse(user);
         }
         finally { _ioLock.Release(); }
     }
@@ -72,27 +73,45 @@ public class UserService
             if (user is null) return null;
             var salt = Convert.FromBase64String(user.Salt);
             var (hash, _) = HashPassword(password, salt);
-            var stored = Convert.FromBase64String(user.PasswordHash);
-            return CryptographicOperations.FixedTimeEquals(stored, Convert.FromBase64String(hash)) ? user : null;
+            byte[] computed = Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, HashSize);
+            byte[] stored = Convert.FromBase64String(user.PasswordHash);
+            return CryptographicOperations.FixedTimeEquals(stored, computed) ? ToResponse(user) : null;
         }
         finally { _ioLock.Release(); }
     }
 
-    private async LoadAsync()
+    private async Task LoadAsync()
     {
-        if  (!File.Exists(_userFile))
+        if  (!File.Exists(_usersFile))
         {
             _users = new List<UserInfo>();
             return;
         }
-        await using var fs = File.openRead(_usersFile);
-        _users = await JsonSerialiser.DeserializeAsync<List<UserInfo>>(fs) ?? new List<UserInfo>();
+        await using var fs = File.OpenRead(_usersFile);
+        _users = await JsonSerializer.DeserializeAsync<List<UserInfo>>(fs) ?? new List<UserInfo>();
     }
 
     private async Task SaveAsync()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_usersFile)!);
-        await using var fs = File.Create(_usersFile);
-        await JsonSerializer.SerializeAsync(fs, _users);
+        string directory = Path.GetDirectoryName(_usersFile)!;
+        Directory.CreateDirectory(directory);
+
+        string tempFile = _usersFile + ".tmp";
+        await using (var fs = File.Create(tempFile))
+        {
+            await JsonSerializer.SerializeAsync(fs, _users);
+        }
+        
+        File.Move(tempFile, _usersFile, overwrite: true);
+    }
+
+    private static UserResponse ToResponse(UserInfo user)
+    {
+        return new UserResponse
+        {
+            Id = user.Id,
+            Login = user.Login,
+            CreatedAt = user.CreatedAt
+        };  
     }
 }

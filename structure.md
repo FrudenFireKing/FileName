@@ -4,6 +4,7 @@ src/
   ├─ Program.cs
   ├─ Models/
   │  ├─ UserInfo.cs
+  │  ├─ UserResponse.cs
   │  └─ FileMeta.cs
   └─ Services/
      ├─ UserService.cs

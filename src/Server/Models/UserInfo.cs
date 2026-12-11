@@ -7,5 +7,6 @@ public class UserInfo
     public string Login { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;
     public string Salt { get; set; } = string.Empty;
+    public int Pbkdf2Iterations { get; set; } = 600_000;
     public DateTime CreatedAt { get; set;  }
 }
