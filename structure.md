@@ -2,6 +2,7 @@ src/
 ├─ Server/
 │ ├─ Server.csproj
 │ ├─ Program.cs
+│ ├─ AuthFilter.cs
 | ├─ Models/
 | │  ├─ UserInfo.cs
 | │  └─ Contracts.cs
@@ -10,3 +11,7 @@ src/
 |     ├─ UserService.cs
 |     ├─ TokenService.cs
 |     └─ FileStorageService.cs
+|
+|
+├─ Crypto/
+│ ├─ Crypto.csproj
