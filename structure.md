@@ -15,3 +15,4 @@ src/
 |
 ├─ Crypto/
 │ ├─ Crypto.csproj
+│ ├─ IBlockCipher.cs
