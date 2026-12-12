@@ -19,3 +19,4 @@ src/
 │ ├─ Ciphers.cs
 │ ├─ FileCrypto.cs
 │ ├─ CtrMode.cs
+│ ├─ Serpent.cs
