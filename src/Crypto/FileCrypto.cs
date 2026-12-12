@@ -55,6 +55,104 @@ public static class FileCrypto
         return new FileInfo(cipher.Name, iterations, salt);
     }
 
+    public static FileInfo Decrypt(Stream ciphertext, Stream output, string password)
+    {
+        if (!ciphertext.CanSeek) throw new ArgumentException("Needed a stream with positioning support (CanSeek)");
+        if (ciphertext.Length < HeaderSize + TagSize) throw new CryptographicException("File is corrupted: too small");
+
+        ciphertext.Position = 0;
+        var header = new byte[HeaderSize];
+        ReadExactly(ciphertext, header);
+
+        if (!header.AsSpan(0, 4).SequenceEqual(Magic)) throw new CryptographicException("File is not encrypted (no FNC1 mark)");
+        if (header[4] != FormatVersion) throw new CryptographicException($"Not supported version of format: {header[4]} (expected {FormatVersion})");
+
+        byte algorithmId = header[5];
+        int iterations = BitConverter.ToInt32(header, 8);
+        if (iterations is < 1_000 or > 10_000_000) throw new CryptographicException("File is corrupted: invalid number of PBKDF2 iterations");
+
+        var salt = new byte[SaltSize];
+        header.AsSpan(12, SaltSize).CopyTo(salt);
+        var iv = new byte[IvSize];
+        header.AsSpan(28, IvSize).CopyTo(iv);
+
+        long dataLength = ciphertext.Length - TagSize;
+        byte[] keys = DeriveKeys(password, salt, iterations);
+        byte[] macKey = keys.AsSpan(KeySize, MacKeySize).ToArray();
+        byte[] expectedTag;
+        using (var mac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, macKey))
+        {
+            ciphertext.Position = 0;
+            var buffer = new byte[64 * 1024];
+            long rest = dataLength;
+            while (rest > 0)
+            {
+                int take = (int)Math.Min(buffer.Length, rest);
+                ReadExactly(ciphertext, buffer.AsSpan(0, take));
+                mac.AppendData(buffer, 0, take);
+                rest -= take;
+            }
+            expectedTag = mac.GetHashAndReset();
+        }
+
+        ciphertext.Position = dataLength;
+        var actualTag = new byte[TagSize];
+        ReadExactly(ciphertext, actualTag);
+        if (!CryptographicOperations.FixedTimeEquals(expectedTag, actualTag))
+        {
+            CryptographicOperations.ZeroMemory(keys);
+            CryptographicOperations.ZeroMemory(macKey);
+            throw new CryptographicException(
+                "File is corrupted or Invalid password: integrity check failed");
+        }
+
+        try
+        {
+            var cipher = Ciphers.Create(algorithmId);
+            cipher.SetKey(keys.AsSpan(0, KeySize));
+            var ctr = new CtrMode(cipher, iv);
+
+            ciphertext.Position = HeaderSize;
+            long remaining = dataLength - HeaderSize;
+            var buffer = new byte[64 * 1024];
+            var dec = new byte[buffer.Length];
+            while (remaining > 0)
+            {
+                int take = (int)Math.Min(buffer.Length, remaining);
+                ReadExactly(ciphertext, buffer.AsSpan(0, take));
+                ctr.Process(buffer.AsSpan(0, take), dec);
+                output.Write(dec, 0, take);
+                remaining -= take;
+            }
+            CryptographicOperations.ZeroMemory(buffer);
+            CryptographicOperations.ZeroMemory(dec);
+            return new FileInfo(cipher.Name, iterations, salt);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(keys);
+            CryptographicOperations.ZeroMemory(macKey);
+        }
+    }
+
+    private static byte[] BuildHeader(IBlockCipher cipher, int iterations, byte[] salt, byte[] iv)
+    {
+        var h = new byte[HeaderSize];
+        Magic.CopyTo(h);
+        h[4] = FormatVersion;
+        h[5] = Ciphers.IdOf(cipher.Name);
+        h[6] = 0;
+        h[7] = 0;
+        BitConverter.TryWriteBytes(h.AsSpan(8), iterations);
+        salt.AsSpan().CopyTo(h.AsSpan(12));
+        iv.AsSpan().CopyTo(h.AsSpan(28));
+        return h;
+    }
+
+    private static byte[] DeriveKeys(string password, byte[] salt, int iterations) =>
+        Rfc2898DeriveBytes.Pbkdf2(
+            password, salt, iterations, HashAlgorithmName.SHA256, KeySize + MacKeySize);
+
     private static void ReadExactly(Stream stream, Span<byte> buffer)
     {
         int total = 0;
