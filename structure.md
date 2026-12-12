@@ -17,3 +17,4 @@ src/
 │ ├─ Crypto.csproj
 │ ├─ IBlockCipher.cs
 │ ├─ Ciphers.cs
+│ ├─ FileCrypto.cs
