@@ -18,3 +18,4 @@ src/
 │ ├─ IBlockCipher.cs
 │ ├─ Ciphers.cs
 │ ├─ FileCrypto.cs
+│ ├─ CtrMode.cs
