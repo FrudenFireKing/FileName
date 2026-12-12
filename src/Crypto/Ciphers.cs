@@ -14,7 +14,7 @@ public static class Ciphers
         var normal = name.Trim().ToUpperInvariant();
         return normal switch
         {
-            "SERPENT" => throw new NotSupportedException("Serpent later"),
+            "SERPENT" => new Serpent(),
             "MARS" => throw new NotSupportedException("MARS later"),
             _ => throw new NotSupportedException(
                 $"Unrecognised algorithm name: '{name}'")
@@ -23,7 +23,7 @@ public static class Ciphers
 
     public static IBlockCipher Create(byte id) => id switch
     {
-        SerpentId => throw new NotSupportedException("Serpent later"),
+        SerpentId => new Serpent(),
         MarsId => throw new NotSupportedException("MARS later"),
         _ => throw new NotSupportedException($"Unrecognised algorithm name: {id}")
     };
