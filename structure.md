@@ -20,3 +20,10 @@ src/
 │ ├─ FileCrypto.cs
 │ ├─ CtrMode.cs
 │ ├─ Serpent.cs
+|
+|
+├─ tests/
+│ ├─ Crypto.Tests
+| │  ├─ SerpentTests.cs
+| │  ├─ FileCryptoTests.cs
+| │  └─ Crypto.Tests.csproj
