@@ -15,7 +15,7 @@ public static class Ciphers
         return normal switch
         {
             "SERPENT" => new Serpent(),
-            "MARS" => throw new NotSupportedException("MARS later"),
+            "MARS" => new Mars(),
             _ => throw new NotSupportedException(
                 $"Unrecognised algorithm name: '{name}'")
         };
@@ -24,7 +24,7 @@ public static class Ciphers
     public static IBlockCipher Create(byte id) => id switch
     {
         SerpentId => new Serpent(),
-        MarsId => throw new NotSupportedException("MARS later"),
+        MarsId => new Mars(),
         _ => throw new NotSupportedException($"Unrecognised algorithm name: {id}")
     };
 

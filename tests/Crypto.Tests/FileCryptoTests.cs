@@ -44,10 +44,8 @@ public class FileCryptoTests
         using var a = new MemoryStream();
         using var b = new MemoryStream();
 
-        using (var input = new MemoryStream(data))
-            FileCrypto.Encrypt(input, a, "pw", new Serpent(), TestIterations);
-        using (var input = new MemoryStream(data))
-            FileCrypto.Encrypt(input, b, "pw", new Serpent(), TestIterations);
+        using (var input = new MemoryStream(data)) FileCrypto.Encrypt(input, a, "pw", new Serpent(), TestIterations);
+        using (var input = new MemoryStream(data)) FileCrypto.Encrypt(input, b, "pw", new Serpent(), TestIterations);
 
         Assert.NotEqual(a.ToArray(), b.ToArray());
     }
@@ -57,13 +55,11 @@ public class FileCryptoTests
     {
         var data = new byte[100];
         using var encrypted = new MemoryStream();
-        using (var input = new MemoryStream(data))
-            FileCrypto.Encrypt(input, encrypted, "right", new Serpent(), TestIterations);
+        using (var input = new MemoryStream(data)) FileCrypto.Encrypt(input, encrypted, "right", new Serpent(), TestIterations);
 
         encrypted.Position = 0;
         using var output = new MemoryStream();
-        Assert.Throws<CryptographicException>(
-            () => FileCrypto.Decrypt(encrypted, output, "wrong"));
+        Assert.Throws<CryptographicException>(() => FileCrypto.Decrypt(encrypted, output, "wrong"));
     }
 
     [Fact]
@@ -71,16 +67,14 @@ public class FileCryptoTests
     {
         var data = new byte[100];
         using var encrypted = new MemoryStream();
-        using (var input = new MemoryStream(data))
-            FileCrypto.Encrypt(input, encrypted, "pw", new Serpent(), TestIterations);
+        using (var input = new MemoryStream(data)) FileCrypto.Encrypt(input, encrypted, "pw", new Serpent(), TestIterations);
 
         var bytes = encrypted.ToArray();
         bytes[^33] ^= 0xFF;
 
         using var tampered = new MemoryStream(bytes);
         using var output = new MemoryStream();
-        Assert.Throws<CryptographicException>(
-            () => FileCrypto.Decrypt(tampered, output, "pw"));
+        Assert.Throws<CryptographicException>(() => FileCrypto.Decrypt(tampered, output, "pw"));
     }
 
     [Fact]
@@ -88,16 +82,14 @@ public class FileCryptoTests
     {
         var data = new byte[100];
         using var encrypted = new MemoryStream();
-        using (var input = new MemoryStream(data))
-            FileCrypto.Encrypt(input, encrypted, "pw", new Serpent(), TestIterations);
+        using (var input = new MemoryStream(data)) FileCrypto.Encrypt(input, encrypted, "pw", new Serpent(), TestIterations);
 
         var bytes = encrypted.ToArray();
         bytes[5] ^= 0xFF;
 
         using var tampered = new MemoryStream(bytes);
         using var output = new MemoryStream();
-        Assert.ThrowsAny<CryptographicException>(
-            () => FileCrypto.Decrypt(tampered, output, "pw"));
+        Assert.ThrowsAny<CryptographicException>(() => FileCrypto.Decrypt(tampered, output, "pw"));
     }
 
     [Fact]
@@ -108,8 +100,29 @@ public class FileCryptoTests
 
         using var input = new MemoryStream(garbage);
         using var output = new MemoryStream();
-        Assert.ThrowsAny<CryptographicException>(
-            () => FileCrypto.Decrypt(input, output, "pw"));
+        Assert.ThrowsAny<CryptographicException>(() => FileCrypto.Decrypt(input, output, "pw"));
+    }
+
+    [Theory]
+    [InlineData("Serpent")]
+    [InlineData("MARS")]
+    public void EncryptDecrypt_RoundTrips_BothAlgorithms(string algorithm)
+    {
+        var data = new byte[1000];
+        Random.Shared.NextBytes(data);
+
+        using var input = new MemoryStream(data);
+        using var encrypted = new MemoryStream();
+        FileCrypto.Encrypt(input, encrypted, "pw", Ciphers.Create(algorithm), TestIterations);
+
+        Assert.Equal(algorithm == "Serpent" ? Ciphers.SerpentId : Ciphers.MarsId, encrypted.ToArray()[5]);
+
+        using var decrypted = new MemoryStream();
+        encrypted.Position = 0;
+        var info = FileCrypto.Decrypt(encrypted, decrypted, "pw");
+
+        Assert.Equal(algorithm, info.Algorithm);
+        Assert.Equal(data, decrypted.ToArray());
     }
 
     [Fact]
