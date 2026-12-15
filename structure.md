@@ -5,7 +5,7 @@ src/
 │ ├─ AuthFilter.cs
 | ├─ Models/
 | │  ├─ UserInfo.cs
-| │  └─ Contracts.cs
+| │  ├─ Contracts.cs
 | │  └─ FileMeta.cs
 | └─ Services/
 |     ├─ UserService.cs
@@ -23,8 +23,16 @@ src/
 │ ├─ Mars.cs
 |
 |
-├─ tests/
-│ ├─ Crypto.Tests
-| │  ├─ SerpentTests.cs
-| │  ├─ FileCryptoTests.cs
-| │  └─ Crypto.Tests.csproj
+├─ Client/
+│ ├─ Client.csproj
+│ ├─ ApiClient.cs
+│ └─ Program.cs
+|
+|
+└─ tests/
+   └─ Crypto.Tests
+     ├─ SerpentTests.cs
+     ├─ FileCryptoTests.cs
+     ├─ Crypto.Tests.csproj
+     ├─ MarsSboxTests.cs
+     └─ MarsTests.cs
