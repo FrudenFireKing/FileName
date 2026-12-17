@@ -92,7 +92,7 @@ public sealed class Mars : IBlockCipher
             for (int i = 0; i < 10; i++)
                 _ek[10 * j + i] = t[(4 * i) % 15];
         }
-        
+
         for (int i = 5; i < 37; i += 2)
         {
             uint w = _ek[i] | 3;
@@ -160,7 +160,7 @@ public sealed class Mars : IBlockCipher
         BinaryPrimitives.WriteUInt32LittleEndian(dst[12..], d);
     }
 
-     public void DecryptBlock(ReadOnlySpan<byte> src, Span<byte> dst)
+    public void DecryptBlock(ReadOnlySpan<byte> src, Span<byte> dst)
     {
         EnsureKey();
         ValidateBlock(src, dst);
@@ -217,14 +217,12 @@ public sealed class Mars : IBlockCipher
     private void EnsureKey()
     {
         if (!_hasKey)
-            throw new InvalidOperationException("Ключ не установлен: вызовите SetKey");
+            throw new InvalidOperationException("Key is not installed: call SetKey");
     }
 
     private void ValidateBlock(ReadOnlySpan<byte> src, Span<byte> dst)
     {
-        if (src.Length < BlockSize || dst.Length < BlockSize)
-            throw new ArgumentException(
-                $"Блок {Name} должен быть {BlockSize} байт (src={src.Length}, dst={dst.Length})");
+        if (src.Length < BlockSize || dst.Length < BlockSize) throw new ArgumentException($"Block {Name} must be {BlockSize} bytes (src={src.Length}, dst={dst.Length})");
     }
 
     private static uint Rotl(uint x, uint n) => BitOperations.RotateLeft(x, (int)(n & 31));

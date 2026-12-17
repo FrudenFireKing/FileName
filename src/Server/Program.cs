@@ -10,6 +10,11 @@ builder.Services.AddSingleton<UserService>();
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddSingleton<FileStorageService>();
 
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = FileStorageService.MaxFileSizeBytes + 1024 * 1024;
+});
+
 var app = builder.Build();
 
 app.UseExceptionHandler(handler => handler.Run(async http =>

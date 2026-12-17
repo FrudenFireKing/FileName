@@ -17,7 +17,7 @@ public static class Program
         LoadSession(api);
 
         Console.OutputEncoding = System.Text.Encoding.UTF8;
-        Console.WriteLine($"=== FileName — Ecrypted File Storage ===");
+        Console.WriteLine("=== FileName — Encrypted File Storage ===");
         Console.WriteLine($"Server: {api.BaseUrl}   (the address can be passed as an argument)");
 
         while (true)
@@ -35,17 +35,17 @@ public static class Program
                     case "4": await DoUpload(api); break;
                     case "5": await DoDownload(api); break;
                     case "6": await DoDelete(api); break;
-                    case "7": api.Logout(); SaveSession(api); Console.WriteLine("Exit done succcessfully."); break;
+                    case "7": api.Logout(); SaveSession(api); Console.WriteLine("Exit done successfully"); break;
                     case "0": case null: return 0;
                 }
             }
             catch (ApiClient.ApiException ex)
             {
-                Console.WriteLine($"Error: {ex.Message}");
+                Console.WriteLine($"Ошибка: {ex.Message}");
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or NotSupportedException)
             {
-                Console.WriteLine($"Error: {ex.Message}");
+                Console.WriteLine($"Ошибка: {ex.Message}");
             }
         }
     }
@@ -76,7 +76,7 @@ public static class Program
         var (login, password) = AskCredentials();
         await api.LoginAsync(login, password);
         SaveSession(api);
-        Console.WriteLine("Entry is donw, token is got.");
+        Console.WriteLine("Entry is down, token is got.");
     }
 
     private static async Task DoList(ApiClient api)
@@ -87,9 +87,7 @@ public static class Program
             Console.WriteLine("No files.");
             return;
         }
-        Console.WriteLine($"{"№",-3} {"ID",-38} {"Size",12}  Name");
-        for (int i = 0; i < files.Count; i++)
-            Console.WriteLine($"{i + 1,-3} {files[i].id,-38:D} {FormatSize(files[i].sizeBytes),12}  {files[i].fileName}");
+        PrintFiles(files);
     }
 
     private static async Task DoUpload(ApiClient api)
@@ -111,23 +109,24 @@ public static class Program
         var encryptedPath = Path.Combine(Path.GetTempPath(), $"upload-{Guid.NewGuid():N}.enc");
         try
         {
-            Console.WriteLine($"Encryption ({algorithm})…");
             var fileLength = new FileInfo(path).Length;
+            Console.WriteLine($"Encryption ({algorithm})…");
             await using (var input = File.OpenRead(path))
             await using (var output = File.Create(encryptedPath))
             {
-                ShowProgress(0, fileLength);
                 FileCrypto.Encrypt(
                     input, output, password, Ciphers.Create(algorithm),
                     iterations: FileCrypto.DefaultIterations,
                     onProgress: done => ShowProgress(done, fileLength));
             }
+            Console.WriteLine();
 
             var encryptedLength = new FileInfo(encryptedPath).Length;
             await using var encrypted = File.OpenRead(encryptedPath);
             Console.WriteLine("Sending to server…");
             var item = await api.UploadAsync(name, encrypted, encryptedLength,
                 progress => ShowProgress(progress, encryptedLength));
+            Console.WriteLine();
             Console.WriteLine($"\nDownloaded: id={item.id:D}, name={item.fileName}, size={FormatSize(item.sizeBytes)}");
             Console.WriteLine($"Stored on server: {item.absolutePath}");
         }
@@ -140,12 +139,12 @@ public static class Program
     private static async Task DoDownload(ApiClient api)
     {
         var files = await api.ListAsync();
-        if (files.Count == 0) { Console.WriteLine("No files."); return; }
+        if (files.Count == 0) { Console.WriteLine("Файлов нет."); return; }
 
         var item = PickFile(files);
         if (item is null) return;
 
-        Console.Write("Where to sstore decrypted file ( Enter = near the program)");
+        Console.Write("Where to save decrypted file ( Enter = near the program)");
         var target = Console.ReadLine()?.Trim().Trim('"');
         if (string.IsNullOrEmpty(target)) target = item.fileName;
 
@@ -160,18 +159,22 @@ public static class Program
                 Console.WriteLine("Downloading…");
                 await api.DownloadAsync(item.id, encFile, progress => ShowProgress(progress, item.sizeBytes));
             }
+            Console.WriteLine();
 
             Console.WriteLine("Decryption…");
+            var plainLength = Math.Max(0, item.sizeBytes - FileCrypto.HeaderSize - FileCrypto.TagSize);
             await using var input = File.OpenRead(encryptedPath);
             await using var output = File.Create(target);
-            var info = FileCrypto.Decrypt(input, output, password);
+            var info = FileCrypto.Decrypt(input, output, password,
+                done => ShowProgress(done, plainLength));
+            Console.WriteLine();
             Console.WriteLine($"Ready: {Path.GetFullPath(target)} (algorithm {info.Algorithm}, " +
                               $"PBKDF2 {info.Pbkdf2Iterations} iterations)");
         }
         catch (CryptographicException)
         {
-            Console.WriteLine("Error: file is corrupted or invalid password encryption.");
-            File.Delete(target);
+            Console.WriteLine("Error: file is corrupted or invalid password encryptio");
+            try { File.Delete(target); } catch { /* partial file has not been created */ }
         }
         finally
         {
@@ -195,11 +198,32 @@ public static class Program
         }
     }
 
+    private static void PrintFiles(List<ApiClient.FileItem> files)
+    {
+        Console.WriteLine($"{"№",-3} {"ID",-38} {"Size",12}  Name");
+        for (int i = 0; i < files.Count; i++)
+            Console.WriteLine($"{i + 1,-3} {files[i].id,-38:D} {FormatSize(files[i].sizeBytes),12}  {files[i].fileName}");
+    }
+
+    private static ApiClient.FileItem? PickFile(List<ApiClient.FileItem> files)
+    {
+        PrintFiles(files);
+        Console.Write("Номер файла (или полный id, Enter = отмена): ");
+        var answer = Console.ReadLine()?.Trim();
+        if (string.IsNullOrEmpty(answer)) return null;
+
+        if (Guid.TryParse(answer, out var id)) return files.FirstOrDefault(f => f.id == id);
+        if (int.TryParse(answer, out var n) && n >= 1 && n <= files.Count) return files[n - 1];
+
+        Console.WriteLine("Некорректный выбор.");
+        return null;
+    }
+
     private static (string login, string password) AskCredentials()
     {
-        Console.Write("Login: ");
+        Console.Write("Логин: ");
         var login = Console.ReadLine()?.Trim() ?? "";
-        Console.Write("Password: ");
+        Console.Write("Пароль: ");
         var password = ReadPassword();
         return (login, password);
     }
@@ -225,37 +249,24 @@ public static class Program
         return new string(password.ToArray());
     }
 
-    private static ApiClient.FileItem? PickFile(List<ApiClient.FileItem> files)
-    {
-        Console.WriteLine($"{"№",-3} {"ID",-38} {"Size",12}  Name");
-        for (int i = 0; i < files.Count; i++)
-            Console.WriteLine($"{i + 1,-3} {files[i].id,-38:D} {FormatSize(files[i].sizeBytes),12}  {files[i].fileName}");
-
-        Console.Write("Number of file (or full id, Enter = Cancel): ");
-        var answer = Console.ReadLine()?.Trim();
-        if (string.IsNullOrEmpty(answer)) return null;
-
-        if (Guid.TryParse(answer, out var id)) return files.FirstOrDefault(f => f.id == id);
-        if (int.TryParse(answer, out var n) && n >= 1 && n <= files.Count) return files[n - 1];
-
-        Console.WriteLine("Wrong choice.");
-        return null;
-    }
-
     private static string FormatSize(long bytes) => bytes switch
     {
-        < 1024 => $"{bytes} B",
-        < 1024 * 1024 => $"{bytes / 1024.0:F1} KB",
-        < 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024:F1} MB",
-        _ => $"{bytes / 1024.0 / 1024 / 1024:F2} GB",
+        < 1024 => $"{bytes} ",
+        < 1024 * 1024 => $"{bytes / 1024.0:F1} B",
+        < 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024:F1} B",
+        _ => $"{bytes / 1024.0 / 1024 / 1024:F2} B",
     };
+
+    private static int _lastShownPercent = -1;
 
     private static void ShowProgress(long done, long total)
     {
         int width = 30;
-        int filled = total > 0 ? (int)(width * done / total) : width;
-        int percent = total > 0 ? (int)(100 * done / total) : 100;
-        Console.Write($"\r[{'#'.ToString().PadRight(filled, '#')}{new string('.', width - filled)}] {percent,3}%");
+        int filled = total > 0 ? (int)Math.Min(width, width * done / total) : width;
+        int percent = total > 0 ? (int)Math.Min(100, 100 * done / total) : 100;
+        if (percent == _lastShownPercent && percent is not 0 and not 100) return;
+        _lastShownPercent = percent;
+        Console.Write($"\r[{new string('#', filled)}{new string('.', width - filled)}] {percent,3}%");
     }
 
     private static void SaveSession(ApiClient api)
@@ -281,9 +292,9 @@ public static class Program
             api.Token = session.Token;
             api.Login = session.Login;
             api.ExpiresAtUnix = session.ExpiresAtUnix;
-            if (api.IsLoggedIn) Console.WriteLine($"User ({api.Login}) session restored.");
+            if (api.IsLoggedIn) Console.WriteLine($"Восстановлена сессия пользователя ({api.Login}).");
         }
-        catch { /* corrupted session.json — starting without session */ }
+        catch { /* corrupted session.json — starting without sessi */ }
     }
 
     private sealed record Session(

@@ -12,12 +12,12 @@ internal sealed class CtrMode
 
     public CtrMode(IBlockCipher cipher, ReadOnlySpan<byte> iv)
     {
-        if (iv.Length != cipher.BlockSizebytes) throw new ArgumentException($"IV has to be {cipher.BlockSizeBytes} bytes, get {iv.Length}");
+        if (iv.Length != cipher.BlockSizeBytes) throw new ArgumentException($"IV has to be {cipher.BlockSizeBytes} bytes, get {iv.Length}");
 
         _cipher = cipher;
         _counter = iv.ToArray();
         _keystream = new byte[cipher.BlockSizeBytes];
-        _used = cipher.BlockSizeBytes;
+        _used = _keystream.Length;
     }
 
     public void Process(ReadOnlySpan<byte> src, Span<byte> dst)

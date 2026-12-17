@@ -4,8 +4,9 @@ namespace Crypto;
 public interface IBlockCipher
 {
     string Name { get; }
-    int BlockSize { get; }
+    int BlockSizeBytes { get; }
     IReadOnlyList<int> AllowedKeySizes { get; }
-    void SetKey(ReadOnlySpan<byte> src, Span<byte> dst);
+    void SetKey(ReadOnlySpan<byte> src);
+    void EncryptBlock(ReadOnlySpan<byte> src, Span<byte> dst);
     void DecryptBlock(ReadOnlySpan<byte> src, Span<byte> dst);
 }

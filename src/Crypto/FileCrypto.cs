@@ -25,7 +25,7 @@ public static class FileCrypto
 
         byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
         byte[] iv = RandomNumberGenerator.GetBytes(IvSize);
-        byte[] keys = DeriveKeys(password, salt, iterationns);
+        byte[] keys = DeriveKeys(password, salt, iterations);
 
         cipher.SetKey(keys.AsSpan(0, KeySize));
         byte[] macKey = keys.AsSpan(KeySize, MacKeySize).ToArray();
@@ -102,8 +102,7 @@ public static class FileCrypto
         {
             CryptographicOperations.ZeroMemory(keys);
             CryptographicOperations.ZeroMemory(macKey);
-            throw new CryptographicException(
-                "File is corrupted or Invalid password: integrity check failed");
+            throw new CryptographicException("File is corrupted or Invalid password: integrity check failed");
         }
 
         try

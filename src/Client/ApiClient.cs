@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 
 namespace Client;
 
-// Over the REST API
+// REST-client of server FileName
 public sealed class ApiClient : IDisposable
 {
     private readonly HttpClient _http;
@@ -32,7 +32,7 @@ public sealed class ApiClient : IDisposable
 
     public bool IsLoggedIn =>
         !string.IsNullOrEmpty(Token) && DateTimeOffset.UtcNow.ToUnixTimeSeconds() < ExpiresAtUnix;
-    
+
     public async Task RegisterAsync(string login, string password)
     {
         var response = await _http.PostAsJsonAsync("/api/v1/auth/register", new { login, password });
@@ -45,7 +45,7 @@ public sealed class ApiClient : IDisposable
         var response = await _http.PostAsJsonAsync("/api/v1/auth/login", new { login, password });
         await EnsureSuccess(response);
 
-        var body = await response.Content.ReadFromJsonAsync<LoginResponse>(Json) ?? throw new InvalidOperationException("Server responsed with empty answer");
+        var body = await response.Content.ReadFromJsonAsync<LoginResponse>(Json) ?? throw new InvalidOperationException("Server returned an empty response");
         Token = body.token;
         ExpiresAtUnix = body.expiresAtUnix;
         Login = body.login;
@@ -78,7 +78,7 @@ public sealed class ApiClient : IDisposable
         var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
         await EnsureSuccess(response);
 
-        var body = await response.Content.ReadFromJsonAsync<FileItem>(Json) ?? throw new InvalidOperationException("Server response with empty answer");
+        var body = await response.Content.ReadFromJsonAsync<FileItem>(Json) ?? throw new InvalidOperationException("Server returned an empty response");
         return body;
     }
 
@@ -101,7 +101,8 @@ public sealed class ApiClient : IDisposable
             read += taken;
             progress?.Invoke(read);
         }
-        if (total is long expected && read != expected) throw new InvalidOperationException($"Server Сервер передал {read} bytes from {expected}");
+        if (total is long expected && read != expected)
+            throw new InvalidOperationException($"Server transmitted {read} bytes out of {expected}");
     }
 
     public async Task DeleteAsync(Guid id)
@@ -109,7 +110,8 @@ public sealed class ApiClient : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/files/{id}");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token);
         var response = await _http.SendAsync(request);
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) throw new InvalidOperationException("File not found (maybe deleted)");
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            throw new InvalidOperationException("File was not found (it may have been deleted already)");
         await EnsureSuccess(response);
     }
 
@@ -131,7 +133,7 @@ public sealed class ApiClient : IDisposable
         {
             var body = await response.Content.ReadFromJsonAsync<ErrorResponse>(Json);
             throw new ApiException(
-                (int)response.StatusCode, body?.error ?? response.ReasonPhrase ?? "Server error");
+                (int)response.StatusCode, body?.error ?? response.ReasonPhrase ?? "Error server");
         }
         catch (ApiException) { throw; }
         catch (Exception ex) when (ex is not ApiException)

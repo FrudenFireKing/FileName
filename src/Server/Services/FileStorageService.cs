@@ -1,12 +1,12 @@
 using System.Text.Json;
 using Server.Models;
 
-// Хранение файлов на сервере
+// File storage on server
 namespace Server.Services;
 
 public class FileStorageService
 {
-    public const long MaxFileSizeBytes = 100L * 1024 * 1024;
+    public const long MaxFileSizeBytes = 2L * 1024 * 1024 * 1024;
 
     private readonly string _dataRoot;
     private readonly string _metaFile;
