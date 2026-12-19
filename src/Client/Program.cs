@@ -12,7 +12,7 @@ public static class Program
 
     public static async Task<int> Main(string[] args)
     {
-        var baseUrl = args.FirstOrDefault(a => !a.StartsWith('-')) ?? "http://localhost:5199";
+        var baseUrl = args.FirstOrDefault(a => !a.StartsWith('-')) ?? "http://localhost:5000";
         var api = new ApiClient(baseUrl);
         LoadSession(api);
 
@@ -41,11 +41,16 @@ public static class Program
             }
             catch (ApiClient.ApiException ex)
             {
-                Console.WriteLine($"Ошибка: {ex.Message}");
+                Console.WriteLine($"Error: {ex.Message}");
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or NotSupportedException)
             {
-                Console.WriteLine($"Ошибка: {ex.Message}");
+                Console.WriteLine($"Error: {ex.Message}");
+            }
+            catch (HttpRequestException ex)
+            {
+                Console.WriteLine(
+                    $"Error to connect with server: {ex.Message}");
             }
         }
     }
@@ -57,10 +62,10 @@ public static class Program
             ? $"User: {api.Login} (token by {DateTimeOffset.FromUnixTimeSeconds(api.ExpiresAtUnix).ToLocalTime():HH:mm})"
             : "Not authorized");
         Console.WriteLine("""
-            [1] Registration             [2] Entry
-            [3] List of files            [4] Download file
-            [5] Download file            [6] Delete file
-            [7] Exit from the account    [0] Exit
+            [1] Registration     [5] Download file
+            [2] Entry            [6] Delete file
+            [3] List of files    [7] Exit from the account
+            [4] Upload file      [0] Exit
             """);
     }
 
@@ -90,44 +95,120 @@ public static class Program
         PrintFiles(files);
     }
 
+    private static int AskKeySize(IBlockCipher cipher)
+    {
+        var allowedSizes = cipher.AllowedKeySizes;
+
+        Console.WriteLine($"Available key sizes for {cipher.Name}:");
+
+        foreach (var size in allowedSizes)
+            Console.WriteLine($"[{size * 8}] {size * 8} bits");
+
+        Console.Write("Key size in bits (Enter = 256): ");
+
+        while (true)
+        {
+            var input = Console.ReadLine()?.Trim();
+
+            if (string.IsNullOrEmpty(input))
+            {
+                if (allowedSizes.Contains(32))
+                    return 32;
+
+                Console.WriteLine("Default key size is not supported. Choose another.");
+            }
+            else if (int.TryParse(input, out var bits) &&
+                    bits % 8 == 0 &&
+                    allowedSizes.Contains(bits / 8))
+            {
+                return bits / 8;
+            }
+
+            Console.Write("Invalid key size. Enter one of the listed values: ");
+        }
+    }
+
     private static async Task DoUpload(ApiClient api)
     {
         Console.Write("Path to file: ");
-        var path = Console.ReadLine()?.Trim().Trim('"');
-        if (string.IsNullOrEmpty(path) || !File.Exists(path))
+        var fileName = Console.ReadLine()?.Trim();
+
+        if (string.IsNullOrWhiteSpace(fileName))
         {
-            Console.WriteLine("File not found.");
+            Console.WriteLine("File name not given.");
+            return;
+        }
+
+        var uploadsDirectory = @"F:\CryptoCoursework";
+        var path = Path.Combine(uploadsDirectory, fileName);
+
+        if (!File.Exists(path))
+        {
+            Console.WriteLine($"File not found: {path}");
             return;
         }
 
         Console.Write("Encryption Algorithm — [1] Serpent, [2] MARS (Enter = 1): ");
-        var algorithm = Console.ReadLine()?.Trim() == "2" ? Ciphers.MarsName : Ciphers.SerpentName;
-        Console.Write("Password encrypt user: ");
+        var algorithm = Console.ReadLine()?.Trim() == "2"
+            ? Ciphers.MarsName
+            : Ciphers.SerpentName;
+
+        var cipher = Ciphers.Create(algorithm);
+        var keySizeBytes = AskKeySize(cipher);
+
+        Console.Write("Password for file encryption: ");
         var password = ReadPassword();
 
         var name = Path.GetFileName(path);
-        var encryptedPath = Path.Combine(Path.GetTempPath(), $"upload-{Guid.NewGuid():N}.enc");
+        var encryptedPath = Path.Combine(
+            Path.GetTempPath(),
+            $"upload-{Guid.NewGuid():N}.enc");
+
         try
         {
             var fileLength = new FileInfo(path).Length;
-            Console.WriteLine($"Encryption ({algorithm})…");
+
+            Console.WriteLine(
+                $"Encryption ({algorithm}, {keySizeBytes * 8}-bit key)…");
+
             await using (var input = File.OpenRead(path))
             await using (var output = File.Create(encryptedPath))
             {
                 FileCrypto.Encrypt(
-                    input, output, password, Ciphers.Create(algorithm),
+                    input,
+                    output,
+                    password,
+                    cipher,
                     iterations: FileCrypto.DefaultIterations,
-                    onProgress: done => ShowProgress(done, fileLength));
+                    onProgress: done => ShowProgress(done, fileLength),
+                    keySizeBytes: keySizeBytes);
             }
+
             Console.WriteLine();
 
             var encryptedLength = new FileInfo(encryptedPath).Length;
+
+            const long maxUploadSize = 2L * 1024 * 1024 * 1024;
+
+            if (encryptedLength > maxUploadSize)
+            {
+                Console.WriteLine("Error: encrypted file is more than 2 GB.");
+                return;
+            }
+
             await using var encrypted = File.OpenRead(encryptedPath);
+
             Console.WriteLine("Sending to server…");
-            var item = await api.UploadAsync(name, encrypted, encryptedLength,
+
+            var item = await api.UploadAsync(
+                name,
+                encrypted,
+                encryptedLength,
                 progress => ShowProgress(progress, encryptedLength));
+
             Console.WriteLine();
-            Console.WriteLine($"\nDownloaded: id={item.id:D}, name={item.fileName}, size={FormatSize(item.sizeBytes)}");
+            Console.WriteLine(
+                $"Uploaded: id={item.id:D}, name={item.fileName}, size={FormatSize(item.sizeBytes)}");
             Console.WriteLine($"Stored on server: {item.absolutePath}");
         }
         finally
@@ -168,8 +249,11 @@ public static class Program
             var info = FileCrypto.Decrypt(input, output, password,
                 done => ShowProgress(done, plainLength));
             Console.WriteLine();
-            Console.WriteLine($"Ready: {Path.GetFullPath(target)} (algorithm {info.Algorithm}, " +
-                              $"PBKDF2 {info.Pbkdf2Iterations} iterations)");
+            Console.WriteLine(
+                $"Ready: {Path.GetFullPath(target)} " +
+                $"(algorithm {info.Algorithm}, " +
+                $"key size {info.KeySizeBits} bits, " +
+                $"PBKDF2 {info.Pbkdf2Iterations} iterations)");
         }
         catch (CryptographicException)
         {
@@ -208,22 +292,22 @@ public static class Program
     private static ApiClient.FileItem? PickFile(List<ApiClient.FileItem> files)
     {
         PrintFiles(files);
-        Console.Write("Номер файла (или полный id, Enter = отмена): ");
+        Console.Write("Number of the file (or all id, Enter = Cancel): ");
         var answer = Console.ReadLine()?.Trim();
         if (string.IsNullOrEmpty(answer)) return null;
 
         if (Guid.TryParse(answer, out var id)) return files.FirstOrDefault(f => f.id == id);
         if (int.TryParse(answer, out var n) && n >= 1 && n <= files.Count) return files[n - 1];
 
-        Console.WriteLine("Некорректный выбор.");
+        Console.WriteLine("Incorrect choice.");
         return null;
     }
 
     private static (string login, string password) AskCredentials()
     {
-        Console.Write("Логин: ");
+        Console.Write("Login: ");
         var login = Console.ReadLine()?.Trim() ?? "";
-        Console.Write("Пароль: ");
+        Console.Write("Password: ");
         var password = ReadPassword();
         return (login, password);
     }
@@ -251,10 +335,10 @@ public static class Program
 
     private static string FormatSize(long bytes) => bytes switch
     {
-        < 1024 => $"{bytes} ",
-        < 1024 * 1024 => $"{bytes / 1024.0:F1} B",
-        < 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024:F1} B",
-        _ => $"{bytes / 1024.0 / 1024 / 1024:F2} B",
+        < 1024 => $"{bytes} B",
+        < 1024L * 1024 => $"{bytes / 1024.0:F1} KB",
+        < 1024L * 1024 * 1024 => $"{bytes / (1024.0 * 1024):F1} MB",
+        _ => $"{bytes / (1024.0 * 1024 * 1024):F2} GB",
     };
 
     private static int _lastShownPercent = -1;
@@ -292,7 +376,7 @@ public static class Program
             api.Token = session.Token;
             api.Login = session.Login;
             api.ExpiresAtUnix = session.ExpiresAtUnix;
-            if (api.IsLoggedIn) Console.WriteLine($"Восстановлена сессия пользователя ({api.Login}).");
+            if (api.IsLoggedIn) Console.WriteLine($"User session restored ({api.Login}).");
         }
         catch { /* corrupted session.json — starting without sessi */ }
     }
