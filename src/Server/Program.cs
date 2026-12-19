@@ -83,10 +83,10 @@ app.MapPost("/api/v1/files", async (HttpContext http, FileStorageService storage
 
     var name = http.Request.Query["name"].ToString();
     if (string.IsNullOrWhiteSpace(name))
-        return JsonError(400, "Имя файла передаётся в query-параметре: POST /api/v1/files?name=file.enc");
+        return JsonError(400, "Name of the file is in parameter: POST /api/v1/files?name=file.enc");
 
     if (http.Request.ContentLength is long length && length > FileStorageService.MaxFileSizeBytes)
-        return JsonError(413, "Файл превышает лимит 100 МБ");
+        return JsonError(413, "File is more than 2 GB");
 
     try
     {
